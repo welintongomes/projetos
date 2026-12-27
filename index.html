@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Caderno de Serralheria</title>
+<meta name="claude:search" content="Caderno de serralheria para fazer esboços, riscar medidas sobre fotos e montar lista de corte e orçamento. Folhas quadriculadas, linhas de cota e itens com material e chapa.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e7ebee;--card:#fff;--ink:#18242d;--line:#b9c4cc;--steel:#24404f;--giz:#ffc72c;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#11191f;--card:#1b262e;--ink:#e8eef2;--line:#3b4b57;--steel:#8fc3da;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#11191f;--card:#1b262e;--ink:#e8eef2;--line:#3b4b57;--steel:#8fc3da;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px Barlow,system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:14px}
+h1,h2{font-family:"Barlow Condensed",sans-serif;color:var(--steel);margin:6px 0}
+h2{margin-top:22px}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px;min-width:0}
+button{cursor:pointer;font-weight:600}
+button.on,button.go{background:var(--giz);border-color:var(--giz);color:#18242d}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center}
+.row>input,.row>select{flex:1}
+canvas{display:block;width:100%;max-height:none;background:#fff;border:2px solid var(--steel);border-radius:4px}
+.item{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;background:var(--card);padding:8px;border-left:5px solid var(--giz);margin:8px 0;border-radius:4px}
+.item label{grid-column:span 2;font-size:13px}.item label input{width:100%}
+.item .w{grid-column:span 4}.item.ok{opacity:.55;border-color:#2e9e62}
+#medida{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:4px solid var(--giz);padding:10px 10px calc(10px + env(safe-area-inset-bottom,0px));z-index:5}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Caderno de Serralheria</h1>
+<div id="status" role="status">Abrindo seus projetos…</div>
+<div id="app" hidden>
+<div class="row"><select id="lista" aria-label="Projeto"></select><button class="go" id="novo">+ Projeto</button></div>
+<div id="proj">
+<div class="row"><input id="nome" placeholder="Nome do projeto"><input id="cliente" placeholder="Cliente / telefone"></div>
+<h2>Desenhos e fotos</h2>
+<div class="row"><button id="addD">+ Folha em branco</button><button id="addF">+ Tirar foto para medir</button><button id="addR">+ Foto de como vai ficar</button></div>
+<input type="file" id="cam" accept="image/*" hidden>
+<div class="row" id="abas"></div>
+<div id="editor">
+<div class="row" id="tools"><button data-t="m">Medida</button><button data-t="r">Reta</button><button data-t="l">Lápis</button><button data-t="">Rolar tela</button><button id="desf">Desfazer</button><button id="delF">Apagar folha</button></div>
+<canvas id="cv" width="1000" height="1200"></canvas>
+</div>
+<h2>Lista de corte e orçamento</h2>
+<datalist id="mats"><option>Metalon 20x20</option><option>Metalon 30x30</option><option>Metalon 30x50</option><option>Metalon 50x50</option><option>Cantoneira</option><option>Barra chata</option><option>Tubo redondo</option><option>Chapa lisa</option></datalist>
+<div id="itens"></div>
+<button class="go" id="addI">+ Item</button>
+<div class="row"><label>Mão de obra e outros (R$) <input id="mao" inputmode="decimal"></label></div>
+<div id="totais"></div>
+<div class="row"><button id="copiar">Copiar orçamento</button><button id="delP">Apagar projeto</button></div>
+</div>
+</div>
+</main>
+<div id="medida" hidden><div class="row"><input id="val" placeholder="Ex.: 1,30 m" aria-label="Medida"><button class="go" id="okM">Anotar</button></div><div class="row"><button id="okI">Anotar e pôr na lista de corte</button><button id="noM">Cancelar</button></div></div>
+<script>
+const $=id=>document.getElementById(id),uid=()=>"p"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+let db,assets,col,projs=[],P,F=0,tool="m",draft,img=new Image(),timer,fila=Promise.resolve();
+const cv=$("cv"),cx=cv.getContext("2d");
+const num=s=>parseFloat(String(s||"").replace(",","."))||0;
+const br=n=>n.toLocaleString("pt-BR",{maximumFractionDigits:2});
+const say=t=>$("status").textContent=t;
+
+async function start(){
+  try{
+    if(window.claude&&claude.use){
+      db=await claude.use("db");assets=await claude.use("assets");
+      const user=await claude.use("user");
+      if(db&&user){col="data/users/"+await user.id();projs=(await db.collection(col).get()).docs.map(d=>JSON.parse(JSON.stringify(d.data())))}else db=null;
+    }
+    if(!db)try{projs=JSON.parse(localStorage.getItem("serr")||"[]")}catch(e){}
+  }catch(e){say("Não consegui carregar seus projetos. Verifique a internet e abra de novo.");return}
+  $("app").hidden=false;say(db?"Projetos salvos na sua conta.":"Salvando só neste aparelho.");
+  if(!projs.length)novo();else open(projs.sort((a,b)=>b.t-a.t)[0]);
+}
+function save(){
+  P.t=Date.now();clearTimeout(timer);const p=P;say("Salvando…");
+  timer=setTimeout(()=>write(p),700);
+}
+function write(p){
+  fila=fila.then(async()=>{
+    if(db)await db.doc(col+"/"+p.id).set(JSON.parse(JSON.stringify(p)));
+    else localStorage.setItem("serr",JSON.stringify(projs));
+    say("Salvo.");
+  }).catch(()=>say("Não salvou. Verifique a internet e o espaço, depois altere algo para tentar de novo."));
+}
+function lista(){
+  $("lista").replaceChildren(...projs.map(p=>new Option((p.nome||"Sem nome")+(p.cliente?" ("+p.cliente+")":""),p.id,false,p===P)));
+}
+function flush(){if(timer&&P){clearTimeout(timer);timer=0;if(projs.includes(P))write(P)}}
+function novo(){
+  flush();const p={id:uid(),nome:"",cliente:"",mao:"",folhas:[{tipo:"Desenho",h:1200,m:[]}],itens:[],t:Date.now()};
+  projs.unshift(p);open(p);save();
+}
+function open(p){
+  P=p;F=0;hideM();lista();
+  for(const k of["nome","cliente","mao"])$(k).value=p[k];
+  abas();itens();
+}
+function abas(){
+  F=Math.max(0,Math.min(F,P.folhas.length-1));
+  $("abas").replaceChildren(...P.folhas.map((f,i)=>{const b=document.createElement("button");b.textContent=f.tipo+" "+(i+1);b.className=i==F?"on":"";b.onclick=()=>{F=i;hideM();abas()};return b}));
+  const f=P.folhas[F];$("editor").hidden=!f;if(!f)return;
+  cv.height=f.h;img=new Image();
+  if(f.src){img.onload=draw;img.src=f.src}
+  draw();tools();
+}
+function tools(){
+  document.querySelectorAll("[data-t]").forEach(b=>b.className=b.dataset.t===tool?"on":"");
+  cv.style.touchAction=tool?"none":"auto";
+}
+function draw(){
+  const f=P.folhas[F];if(!f)return;
+  cx.fillStyle="#fff";cx.fillRect(0,0,1000,cv.height);
+  if(f.src){if(img.complete&&img.width)cx.drawImage(img,0,0,1000,cv.height)}
+  else{cx.strokeStyle="#cfe0ea";cx.lineWidth=2;cx.beginPath();for(let x=50;x<1000;x+=50){cx.moveTo(x,0);cx.lineTo(x,cv.height)}for(let y=50;y<cv.height;y+=50){cx.moveTo(0,y);cx.lineTo(1000,y)}cx.stroke()}
+  (draft?[...f.m,draft]:f.m).forEach(mark);
+}
+function path(p,w,c){cx.strokeStyle=c;cx.lineWidth=w;cx.lineCap=cx.lineJoin="round";cx.beginPath();cx.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)cx.lineTo(p[i],p[i+1]);cx.stroke()}
+function mark(m){
+  const p=m.p,med=m.k=="m";
+  path(p,med?12:9,"#fff");path(p,med?6:5,med?"#d6202a":"#14324a");
+  if(!med)return;
+  const [a,b,c,d]=p,n=Math.atan2(d-b,c-a)+Math.PI/2,u=Math.cos(n)*22,v=Math.sin(n)*22;
+  path([a-u,b-v,a+u,b+v],6,"#d6202a");path([c-u,d-v,c+u,d+v],6,"#d6202a");
+  if(!m.v)return;
+  cx.font="bold 38px Barlow,sans-serif";cx.textAlign="center";cx.textBaseline="middle";
+  const w=cx.measureText(m.v).width+24,x=Math.max(w/2,Math.min(1000-w/2,(a+c)/2)),y=(b+d)/2;
+  cx.fillStyle="#ffc72c";cx.fillRect(x-w/2,y-28,w,56);cx.fillStyle="#111";cx.fillText(m.v,x,y+2);
+}
+const pos=e=>{const r=cv.getBoundingClientRect();return[Math.round((e.clientX-r.left)*cv.width/r.width),Math.round((e.clientY-r.top)*cv.height/r.height)]};
+let drag=false;
+cv.onpointerdown=e=>{if(!tool||!$("medida").hidden)return;drag=true;cv.setPointerCapture(e.pointerId);const q=pos(e);draft={k:tool,p:[...q,...q]}};
+cv.onpointermove=e=>{if(!drag)return;const q=pos(e);if(draft.k=="l")draft.p.push(...q);else draft.p.splice(2,2,...q);draw()};
+cv.onpointerup=()=>{
+  if(!drag)return;drag=false;const p=draft.p;
+  if(draft.k!="l"&&Math.hypot(p[2]-p[0],p[3]-p[1])<20){draft=null;return draw()}
+  if(draft.k=="m"){$("medida").hidden=false;$("val").value="";$("val").focus()}else commit();
+};
+cv.onpointercancel=()=>{drag=false;draft=null;draw()};
+function commit(){P.folhas[F].m.push(draft);draft=null;draw();save()}
+function hideM(){draft=null;drag=false;$("medida").hidden=true}
+function anotar(naLista){
+  if(!draft)return;const v=$("val").value.trim();draft.v=v;commit();$("medida").hidden=true;
+  if(naLista){let n=num(v);if(/mm/i.test(v))n/=1000;else if(/cm/i.test(v))n/=100;addItem(n?br(n):"")}
+}
+$("okM").onclick=()=>anotar(false);$("okI").onclick=()=>anotar(true);
+$("noM").onclick=()=>{hideM();draw()};
+document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{tool=b.dataset.t;tools()});
+$("desf").onclick=()=>{hideM();P.folhas[F].m.pop();draw();save()};
+
+function confirmar(b,fn){
+  if(b.dataset.c){delete b.dataset.c;b.textContent=b.dataset.o;return fn()}
+  b.dataset.o=b.textContent;b.dataset.c=1;b.textContent="Toque de novo para apagar";
+  setTimeout(()=>{if(b.dataset.c){delete b.dataset.c;b.textContent=b.dataset.o}},3000);
+}
+const soltar=f=>{if(assets&&f.asset)assets.delete(f.asset).catch(()=>{})};
+$("delF").onclick=e=>confirmar(e.target,()=>{hideM();soltar(P.folhas.splice(F,1)[0]);abas();save()});
+$("delP").onclick=e=>confirmar(e.target,async()=>{
+  clearTimeout(timer);timer=0;const p=P;
+  try{await fila;if(db)await db.doc(col+"/"+p.id).delete()}catch(x){return say("Não consegui apagar. Tente de novo.")}
+  p.folhas.forEach(soltar);projs=projs.filter(q=>q!==p);
+  if(!db)try{localStorage.setItem("serr",JSON.stringify(projs))}catch(x){}
+  P=null;projs.length?open(projs[0]):novo();
+});
+
+let tipo;
+$("addD").onclick=()=>{hideM();P.folhas.push({tipo:"Desenho",h:1200,m:[]});F=P.folhas.length-1;abas();save()};
+$("addF").onclick=()=>{tipo="Foto";$("cam").click()};
+$("addR").onclick=()=>{tipo="Modelo";$("cam").click()};
+$("cam").onchange=async e=>{
+  const file=e.target.files[0];e.target.value="";if(!file)return;
+  if(db&&!assets)return say("Fotos indisponíveis nesta conta.");
+  const p=P,t=tipo;say("Enviando foto…");
+  try{
+    const bm=await createImageBitmap(file),w=Math.min(db?1600:900,bm.width),c=document.createElement("canvas");
+    c.width=w;c.height=Math.round(bm.height*w/bm.width);c.getContext("2d").drawImage(bm,0,0,c.width,c.height);
+    const f={tipo:t,h:Math.round(1000*c.height/c.width),m:[]};
+    if(db){const r=await assets.upload(await new Promise(ok=>c.toBlob(ok,"image/jpeg",.8)));f.asset=r.id;f.src=r.url}
+    else f.src=c.toDataURL("image/jpeg",.7);
+    p.folhas.push(f);
+    if(p===P){hideM();F=p.folhas.length-1;abas();save()}else{p.t=Date.now();write(p)}
+  }catch(x){say("A foto não foi salva. Verifique a internet e tente de novo.")}
+};
+
+function campo(it,k,rotulo,cls,dec){
+  const l=document.createElement("label"),i=document.createElement("input");
+  l.textContent=rotulo;l.className=cls||"";i.value=it[k]||"";
+  if(dec)i.inputMode="decimal";if(k=="mat")i.setAttribute("list","mats");
+  i.oninput=()=>{it[k]=i.value;totais();save()};l.append(i);return l;
+}
+function itens(){
+  $("itens").replaceChildren(...P.itens.map((it,n)=>{
+    const d=document.createElement("div"),ok=document.createElement("button"),x=document.createElement("button");
+    d.className="item"+(it.ok?" ok":"");
+    ok.textContent=it.ok?"Cortado ✓":"Marcar cortado";ok.className="w";x.textContent="Remover";x.style.gridColumn="span 2";
+    ok.onclick=()=>{it.ok=!it.ok;itens();save()};
+    x.onclick=()=>confirmar(x,()=>{P.itens.splice(n,1);itens();save()});
+    d.append(campo(it,"q","Qtd.","",1),campo(it,"c","Medida (m)","",1),campo(it,"ch","Chapa"),campo(it,"mat","Material / peça","w"),campo(it,"pr","R$ por peça","",1),ok,x);
+    return d;
+  }));
+  totais();
+}
+function soma(){
+  const m={};let r=num(P.mao);
+  for(const i of P.itens){const q=num(i.q)||1;r+=q*num(i.pr);if(num(i.c)){const k=[i.mat||"Sem material",i.ch&&"chapa "+i.ch].filter(Boolean).join(" ");m[k]=(m[k]||0)+q*num(i.c)}}
+  return{linhas:Object.entries(m).map(([k,v])=>k+": "+br(v)+" m (no mínimo "+Math.ceil(v/6-1e-9)+" barra(s) de 6 m)"),r:"Total: R$ "+r.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})};
+}
+function totais(){
+  const s=soma();
+  $("totais").replaceChildren(...[...s.linhas,s.r].map(t=>{const d=document.createElement("div");d.textContent=t;return d}));
+}
+function addItem(c){P.itens.push({q:"1",c:c||"",ch:"",mat:"",pr:""});itens();save()}
+$("addI").onclick=()=>addItem();
+for(const k of["nome","cliente","mao"])$(k).oninput=()=>{P[k]=$(k).value;if(k!="mao")lista();else totais();save()};
+$("novo").onclick=novo;
+$("lista").onchange=()=>{flush();open(projs.find(p=>p.id==$("lista").value))};
+$("copiar").onclick=async()=>{
+  const t=["Orçamento: "+(P.nome||"Projeto"),P.cliente&&"Cliente: "+P.cliente,...P.itens.map(i=>(i.q||1)+"x "+[i.mat,i.c&&i.c+" m",i.ch&&"chapa "+i.ch].filter(Boolean).join(", ")),soma().r].filter(Boolean).join("\n");
+  try{await navigator.clipboard.writeText(t);say("Orçamento copiado. Cole no WhatsApp.")}catch(e){say("Este navegador não deixou copiar.")}
+};
+start();
+</script>
+</body>
+</html>
