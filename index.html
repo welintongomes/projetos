@@ -18,10 +18,13 @@ button,summary{cursor:pointer;font-weight:600;touch-action:manipulation}
 button.on,button.go{background:var(--giz);border-color:var(--giz);color:#18242d}
 .row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .row>*{flex:1}
-canvas{display:block;width:100%;background:#fff;border:2px solid var(--steel);border-radius:6px}
+canvas{display:block;width:100%;background:#fff}
+#vp{overflow:auto;max-height:70vh;border:2px solid var(--steel);border-radius:6px}
+#cat{position:fixed;inset:0;overflow:auto;background:var(--bg);padding:calc(10px + env(safe-area-inset-top,0px)) 10px 30px;z-index:4}
+.row input,.row select{width:100%}
 .item{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;background:var(--card);padding:8px;border-left:10px solid;margin:8px 0;border-radius:8px}
 .item label{grid-column:span 2;font-size:13px}.item input{width:100%}
-.item .w{grid-column:span 6}.item button{grid-column:span 3}.item.ok{opacity:.55}
+.item .w{grid-column:span 6}.item>span{grid-column:span 2}.item button{grid-column:span 3}.item.ok{opacity:.55}
 .tag{border-left:14px solid;padding:4px 8px;margin:4px 0;background:var(--card);font-size:15px}
 #bar{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;background:var(--card);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px))}
 #bar button{font-size:13px;padding:6px 0;min-height:54px}
@@ -43,30 +46,36 @@ canvas{display:block;width:100%;background:#fff;border:2px solid var(--steel);bo
 <div class="row"><button id="addD">+ Desenho</button><button id="addF">+ Foto para medir</button><button id="addR">+ Foto do modelo</button></div>
 <input type="file" id="cam" accept="image/*" hidden>
 <div class="row" id="abas"></div>
-<canvas id="cv" width="1000" height="1200"></canvas>
+<div id="zm" class="row"><button id="zmenos">➖ Zoom</button><button id="z1">100%</button><button id="zmais">➕ Zoom</button></div>
+<div id="vp"><canvas id="cv"></canvas></div>
 <div id="leg"></div>
 <div class="row"><button id="delF">Apagar esta folha</button></div>
 <h2>Lista de corte e orçamento</h2>
-<datalist id="mats"><option>Metalon 20x20</option><option>Metalon 30x30</option><option>Metalon 30x50</option><option>Metalon 50x50</option><option>Cantoneira</option><option>Barra chata</option><option>Tubo redondo</option><option>Chapa lisa</option></datalist>
 <div id="itens"></div>
+<div class="row"><button id="atual">Atualizar preços pelo cadastro</button></div>
 <div class="row"><button class="go" id="addI">+ Item</button></div>
 <div class="row"><label>Mão de obra e outros (R$)<br><input id="mao" inputmode="decimal"></label></div>
 <h2 id="total"></h2>
-<div class="row"><button id="env" class="go">Enviar orçamento</button></div>
+<div class="row"><button id="env" class="go">Enviar orçamento</button><button id="abrirCat">Materiais e preços</button></div>
 </main>
-<nav id="bar"><button data-t="m">📏<br>Medida</button><button data-t="r">╱<br>Reta</button><button data-t="l">✏️<br>Lápis</button><button data-t="x">✖<br>Apagar</button><button data-t="">✋<br>Rolar</button><button id="desf">↶<br>Desfazer</button></nav>
+<div id="cat" hidden><main>
+<div class="row"><button id="voltar" class="go">← Voltar ao projeto</button></div>
+<h2 id="cTit">Materiais e preços</h2><div id="cf"></div>
+<div class="row"><button class="go" id="cSalvar">Salvar material</button></div>
+<div id="cLista"></div></main></div>
+<nav id="bar"><button data-t="m">📏<br>Medida</button><button data-t="r">╱<br>Reta</button><button data-t="l">✏️<br>Lápis</button><button data-t="x">✖<br>Apagar</button><button data-t="">✋<br>Mover</button><button id="desf">↶<br>Desfazer</button></nav>
 <div id="medida" hidden>
 <div class="row"><input id="val" inputmode="decimal" placeholder="Medida" aria-label="Medida"><select id="un" aria-label="Unidade" style="flex:0 0 80px"><option>m</option><option>cm</option><option>mm</option></select></div>
-<div class="row" id="chips"></div>
-<div class="row"><input id="mMat" list="mats" placeholder="Material"></div>
-<div class="row"><input id="mCh" placeholder="Chapa"><input id="mQ" inputmode="numeric" placeholder="Qtd."></div>
+<div class="row"><select id="sel" aria-label="Material"></select></div>
+<div id="nv"></div>
+<div class="row"><input id="mL" inputmode="decimal" placeholder="Largura (m), se for chapa"><input id="mQ" inputmode="numeric" placeholder="Qtd."></div>
 <div class="row"><button class="go" id="okI">Anotar e pôr na lista</button></div>
 <div class="row"><button id="okM">Só anotar</button><button id="noM">Cancelar</button></div>
 </div>
 <script>
 const $=id=>document.getElementById(id),uid=()=>"p"+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const CORES=["#d6202a","#0b63ce","#0a8a46","#b35c00","#7b2fbf","#007c85","#c2187a","#5d4037","#455a64","#6b6b00"];
-let idb,dl,projs=[],P,F=0,tool="m",draft,drag,timer,img=new Image();
+let idb,dl,projs=[],P,F=0,Z=1,tool="m",draft,drag,timer,img=new Image();
 const cv=$("cv"),cx=cv.getContext("2d"),say=t=>$("status").textContent=t;
 const num=s=>parseFloat(String(s||"").replace(",","."))||0;
 const br=n=>n.toLocaleString("pt-BR",{maximumFractionDigits:3});
@@ -103,34 +112,34 @@ function open(p){
 function abas(){
   F=Math.max(0,Math.min(F,P.folhas.length-1));
   $("abas").replaceChildren(...P.folhas.map((f,i)=>{const b=el("button",f.tipo+" "+(i+1),i==F?"on":"");b.onclick=()=>{hideM();F=i;abas()};return b}));
-  const f=P.folhas[F];cv.hidden=$("delF").hidden=!f;if(!f)return;
-  cv.height=f.h;img=new Image();if(f.src){img.onload=draw;img.src=f.src}
+  const f=P.folhas[F];vp.hidden=$("zm").hidden=$("delF").hidden=!f;Z=1;cv.style.width="100%";tools();if(!f)return;
+  cv.width=1400;cv.height=f.h*1.4;img=new Image();if(f.src){img.onload=draw;img.src=f.src}
   draw();
 }
 function tools(){
   document.querySelectorAll("[data-t]").forEach(b=>b.className=b.dataset.t===tool?"on":"");
-  cv.style.touchAction=tool?"none":"auto";
+  cv.style.touchAction=tool||Z>1?"none":"pan-y";$("z1").textContent=Math.round(Z*100)+"%";
 }
 function draw(){
-  const f=P.folhas[F];if(!f)return;
-  cx.fillStyle="#fff";cx.fillRect(0,0,1000,cv.height);
-  if(f.src){if(img.complete&&img.width)cx.drawImage(img,0,0,1000,cv.height)}
-  else{cx.strokeStyle="#cfe0ea";cx.lineWidth=2;cx.beginPath();for(let x=50;x<1000;x+=50){cx.moveTo(x,0);cx.lineTo(x,cv.height)}for(let y=50;y<cv.height;y+=50){cx.moveTo(0,y);cx.lineTo(1000,y)}cx.stroke()}
+  const f=P.folhas[F];if(!f)return;const h=f.h;
+  cx.setTransform(1.4,0,0,1.4,0,0);cx.fillStyle="#fff";cx.fillRect(0,0,1000,h);
+  if(f.src){if(img.complete&&img.width)cx.drawImage(img,0,0,1000,h)}
+  else{cx.strokeStyle="#cfe0ea";cx.lineWidth=2;cx.beginPath();for(let x=50;x<1000;x+=50){cx.moveTo(x,0);cx.lineTo(x,h)}for(let y=50;y<h;y+=50){cx.moveTo(0,y);cx.lineTo(1000,y)}cx.stroke()}
   (draft?[...f.m,draft]:f.m).forEach(mark);
 }
 function path(p,w,c){cx.strokeStyle=c;cx.lineWidth=w;cx.lineCap=cx.lineJoin="round";cx.beginPath();cx.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)cx.lineTo(p[i],p[i+1]);cx.stroke()}
 function mark(m){
-  const p=m.p,med=m.k=="m",it=P.itens.find(i=>i.id==m.i),c=it?cor(it):med?"#222":"#14324a";
-  path(p,med?13:9,"#fff");path(p,med?7:5,c);
+  const p=m.p,med=m.k=="m",it=P.itens.find(i=>i.id==m.i),c=it?cor(it):med?"#222":"#14324a",k=1/Math.sqrt(Z);
+  path(p,(med?13:9)*k,"#fff");path(p,(med?7:5)*k,c);
   if(!med)return;
-  const [a,b,d,e]=p,n=Math.atan2(e-b,d-a)+Math.PI/2,u=Math.cos(n)*24,v=Math.sin(n)*24;
-  path([a-u,b-v,a+u,b+v],7,c);path([d-u,e-v,d+u,e+v],7,c);
+  const [a,b,d,e]=p,n=Math.atan2(e-b,d-a)+Math.PI/2,u=Math.cos(n)*24*k,v=Math.sin(n)*24*k;
+  path([a-u,b-v,a+u,b+v],7*k,c);path([d-u,e-v,d+u,e+v],7*k,c);
   if(!m.v)return;
-  cx.font="bold 42px system-ui,sans-serif";cx.textAlign="center";cx.textBaseline="middle";
-  const w=cx.measureText(m.v).width+26,x=Math.max(w/2,Math.min(1000-w/2,(a+d)/2)),y=(b+e)/2;
-  cx.fillStyle=c;cx.fillRect(x-w/2,y-31,w,62);cx.fillStyle="#fff";cx.fillText(m.v,x,y+2);
+  cx.font="bold "+42*k+"px system-ui,sans-serif";cx.textAlign="center";cx.textBaseline="middle";
+  const w=cx.measureText(m.v).width+26*k,x=Math.max(w/2,Math.min(1000-w/2,(a+d)/2)),y=(b+e)/2;
+  cx.fillStyle=c;cx.fillRect(x-w/2,y-31*k,w,62*k);cx.fillStyle="#fff";cx.fillText(m.v,x,y+2*k);
 }
-const pos=e=>{const r=cv.getBoundingClientRect();return[Math.round((e.clientX-r.left)*1000/r.width),Math.round((e.clientY-r.top)*cv.height/r.height)]};
+const pos=e=>{const r=cv.getBoundingClientRect();return[Math.round((e.clientX-r.left)*1000/r.width),Math.round((e.clientY-r.top)*P.folhas[F].h/r.height)]};
 function dist([x,y],p){
   let best=1e9;
   for(let i=0;i<p.length-2;i+=2){const [a,b,c,d]=p.slice(i,i+4),dx=c-a,dy=d-b,t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)));best=Math.min(best,Math.hypot(x-a-t*dx,y-b-t*dy))}
@@ -141,31 +150,65 @@ function tirar(n){
   if(m.i)P.itens=P.itens.filter(i=>i.id!=m.i);
   itens();save();
 }
+function zoom(z,x,y){
+  const r=vp.getBoundingClientRect(),ox=(x??r.left+r.width/2)-r.left,oy=(y??r.top+r.height/2)-r.top;
+  z=Math.max(1,Math.min(5,z));const k=z/Z,l=vp.scrollLeft,t=vp.scrollTop;Z=z;
+  cv.style.width=Z*100+"%";vp.scrollLeft=(l+ox)*k-ox;vp.scrollTop=(t+oy)*k-oy;tools();draw();
+}
+$("zmais").onclick=()=>zoom(Z*1.5);$("zmenos").onclick=()=>zoom(Z/1.5);$("z1").onclick=()=>zoom(1);
+const dedos=new Map();let pinca,multi;
+const par=()=>{const [a,b]=[...dedos.values()];return{d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,x:(a[0]+b[0])/2,y:(a[1]+b[1])/2}};
 cv.onpointerdown=e=>{
-  if(!tool||!$("medida").hidden||!e.isPrimary)return;const q=pos(e);
-  if(tool=="x"){const m=P.folhas[F].m;for(let n=m.length-1;n>=0;n--)if(dist(q,m[n].p)<40)return tirar(n);return}
-  drag=true;cv.setPointerCapture(e.pointerId);draft={k:tool,p:[...q,...q]};
+  if(!$("medida").hidden)return;cv.setPointerCapture(e.pointerId);dedos.set(e.pointerId,[e.clientX,e.clientY]);
+  if(dedos.size>1){multi=true;drag=false;draft=null;pinca={...par(),z:Z};return draw()}
+  if(!tool||tool=="x")return;
+  const q=pos(e);drag=true;draft={k:tool,p:[...q,...q]};
 };
-cv.onpointermove=e=>{if(!drag||!e.isPrimary)return;const q=pos(e);if(draft.k=="l")draft.p.push(...q);else draft.p.splice(2,2,...q);draw()};
-cv.onpointerup=()=>{
+cv.onpointermove=e=>{
+  const a=dedos.get(e.pointerId);if(!a)return;dedos.set(e.pointerId,[e.clientX,e.clientY]);
+  if(dedos.size==2){const n=par();zoom(pinca.z*n.d/pinca.d,n.x,n.y);vp.scrollLeft-=n.x-pinca.x;vp.scrollTop-=n.y-pinca.y;pinca.x=n.x;pinca.y=n.y;return}
+  if(multi)return;
+  if(!tool){vp.scrollLeft-=e.clientX-a[0];vp.scrollTop-=e.clientY-a[1];return}
+  if(!drag)return;const q=pos(e);if(draft.k=="l")draft.p.push(...q);else draft.p.splice(2,2,...q);draw();
+};
+cv.onpointerup=e=>{
+  if(!dedos.delete(e.pointerId))return;
+  if(multi){multi=dedos.size>0;return}
+  if(tool=="x"){const q=pos(e),m=P.folhas[F].m;for(let n=m.length-1;n>=0;n--)if(dist(q,m[n].p)<10+35/Z)return tirar(n);return}
   if(!drag)return;drag=false;const p=draft.p;
-  if(draft.k!="l"&&Math.hypot(p[2]-p[0],p[3]-p[1])<25){draft=null;return draw()}
+  if(draft.k!="l"&&Math.hypot(p[2]-p[0],p[3]-p[1])<25/Z){draft=null;return draw()}
   if(draft.k!="m")return commit();
-  $("val").value="";$("mQ").value="1";chips();$("medida").hidden=false;$("val").focus();
+  $("val").value=$("mL").value="";$("mQ").value="1";opcoes($("sel"));campos("nv","m");$("nv").hidden=true;$("medida").hidden=false;$("val").focus();
 };
-cv.onpointercancel=()=>{drag=false;draft=null;draw()};
+cv.onpointercancel=e=>{dedos.delete(e.pointerId);multi=dedos.size>0;drag=false;draft=null;draw()};
 function commit(){P.folhas[F].m.push(draft);draft=null;draw();save()}
 function hideM(){draft=null;drag=false;$("medida").hidden=true}
-function chips(){
-  const vistos={};P.itens.forEach(i=>{if(nomeMat(i))vistos[nomeMat(i).toLowerCase()]=i});
-  $("chips").replaceChildren(...Object.values(vistos).map(i=>{const b=el("button",nomeMat(i));b.style.borderLeft="12px solid "+cor(i);b.onclick=()=>{$("mMat").value=i.mat;$("mCh").value=i.ch};return b}));
+let MAT=[],edit,alvo;
+const chave=m=>nomeMat(m).trim().toLowerCase(),achar=i=>MAT.find(m=>chave(m)==chave(i));
+const ler=x=>({mat:$(x+"Mat").value.trim(),ch:$(x+"Ch").value.trim(),tp:$(x+"Tp").value,p:$(x+"P").value,bl:$(x+"Bl").value||"6"});
+function campos(id,x,m={}){
+  $(id).innerHTML=`<div class="row"><input id="${x}Mat" placeholder="Nome (ex.: Metalon 30x30)"><input id="${x}Ch" placeholder="Chapa"></div><div class="row"><select id="${x}Tp"><option value="barra">Barra (por metro)</option><option value="m2">Chapa (por m²)</option><option value="un">Unidade</option></select></div><div class="row"><input id="${x}P" inputmode="decimal"><input id="${x}Bl" inputmode="decimal" placeholder="Barra tem (m): 6"></div>`;
+  for(const [a,k] of [["Mat","mat"],["Ch","ch"],["P","p"],["Bl","bl"]])$(x+a).value=m[k]||"";
+  const t=$(x+"Tp"),rot=()=>{$(x+"P").placeholder={barra:"R$ da barra inteira",m2:"R$ do m²",un:"R$ da unidade"}[t.value];$(x+"Bl").hidden=t.value!="barra"};
+  t.value=m.tp||"barra";t.onchange=rot;rot();
 }
+const putM=async m=>{try{if(idb)await req(idb.transaction("materiais","readwrite").objectStore("materiais").put(m))}catch(e){say("⚠️ Material não foi salvo.")}};
+function guardar(d){let m=achar(d);if(!m){m={id:uid(),...d};MAT.push(m);putM(m)}return m}
+const usar=(it,m)=>Object.assign(it,{mat:m.mat,ch:m.ch,tp:m.tp,pb:m.p,bl:m.bl});
+function opcoes(s,it){
+  const atual=it&&achar(it);
+  s.replaceChildren(new Option("Escolha o material",""),...[...MAT].sort((a,b)=>chave(a).localeCompare(chave(b))).map(m=>new Option(nomeMat(m),m.id)),new Option("➕ Novo material…","+"));
+  if(atual)s.value=atual.id;else if(it&&nomeMat(it)){s.add(new Option(nomeMat(it),"x"));s.value="x"}
+}
+$("sel").onchange=()=>$("nv").hidden=$("sel").value!="+";
 function anotar(naLista){
   if(!draft)return;const v=$("val").value.trim(),u=$("un").value;
   draft.v=v?v+" "+u:"";
   if(naLista){
-    const n=num(v)/(u=="mm"?1000:u=="cm"?100:1);
-    const it={id:uid(),q:$("mQ").value||"1",c:n?br(n):"",mat:$("mMat").value.trim(),ch:$("mCh").value.trim(),pr:""};
+    const n=num(v)/(u=="mm"?1000:u=="cm"?100:1),it={id:uid(),q:$("mQ").value||"1",c:n?br(n):"",l:$("mL").value,pr:""};
+    let m=MAT.find(a=>a.id==$("sel").value);
+    if($("sel").value=="+"){const d=ler("m");if(!d.mat)return $("mMat").focus();m=guardar(d)}
+    if(m)usar(it,m);
     P.itens.push(it);draft.i=it.id;
   }
   $("medida").hidden=true;commit();itens();
@@ -175,17 +218,24 @@ $("noM").onclick=()=>{hideM();draw()};
 document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{tool=b.dataset.t;tools()});
 $("desf").onclick=()=>{hideM();if(P.folhas[F])tirar(P.folhas[F].m.length-1)};
 
-function campo(it,k,rotulo,cls,modo){
-  const l=el("label",rotulo,cls),i=el("input");i.value=it[k]||"";
-  if(modo)i.inputMode="decimal";if(k=="mat")i.setAttribute("list","mats");
-  i.oninput=()=>{it[k]=i.value;resumo();save()};i.onchange=pintar;l.append(i);return l;
+function custo(i){
+  const m=achar(i)||{},tp=i.tp||m.tp||"barra",pb=num(i.pb)||num(m.p),bl=num(i.bl)||num(m.bl)||6,q=num(i.q)||1,c=num(i.c);
+  const med=tp=="m2"?c*num(i.l):tp=="un"?1:c;
+  return{tp,pb,bl,med:q*med,v:q*(num(i.pr)||(tp=="barra"?c/bl*pb:med*pb))};
+}
+const reais=n=>"R$ "+n.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
+function campo(it,k,rotulo,cls){
+  const l=el("label",rotulo,cls),i=el("input");i.value=it[k]||"";i.inputMode="decimal";
+  i.oninput=()=>{it[k]=i.value;resumo();save()};l.append(i);return l;
 }
 function itens(){
   $("itens").replaceChildren(...P.itens.map(it=>{
-    const d=el("div","","item"+(it.ok?" ok":"")),ok=el("button",it.ok?"Cortado ✓":"Marcar cortado"),x=el("button","Remover");
+    const d=el("div","","item"+(it.ok?" ok":"")),s=el("select","","w"),ok=el("button",it.ok?"Cortado ✓":"Marcar cortado"),x=el("button","Remover");
+    opcoes(s,it);
+    s.onchange=()=>{if(s.value=="+")return abrirCat(it);const m=MAT.find(a=>a.id==s.value);if(m){usar(it,m);itens();save()}};
     ok.onclick=()=>{it.ok=!it.ok;itens();save()};
     x.onclick=()=>confirmar(x,()=>{P.itens=P.itens.filter(i=>i!==it);itens();save()});
-    d.append(campo(it,"mat","Material / peça","w"),campo(it,"q","Qtd.","",1),campo(it,"c","Medida (m)","",1),campo(it,"ch","Chapa"),campo(it,"pr","R$ por peça","w",1),ok,x);
+    d.append(s,campo(it,"q","Qtd."),campo(it,"c","Comprim. (m)"),custo(it).tp=="m2"?campo(it,"l","Largura (m)"):el("span"),campo(it,"pr","R$/peça manual"),el("b","","w"),ok,x);
     return d;
   }));
   pintar();
@@ -193,14 +243,40 @@ function itens(){
 function pintar(){[...$("itens").children].forEach((d,n)=>d.style.borderLeftColor=cor(P.itens[n]));resumo();draw()}
 function soma(){
   const m={};let r=num(P.mao);
-  for(const i of P.itens){const q=num(i.q)||1,k=nomeMat(i)||"Sem material";r+=q*num(i.pr);m[k]=m[k]||{i,t:0};m[k].t+=q*num(i.c)}
-  return{mats:Object.entries(m),r:"Total: R$ "+r.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})};
+  for(const i of P.itens){const c=custo(i),k=nomeMat(i)||"Sem material";r+=c.v;const a=m[k]=m[k]||{...c,i,med:0,v:0};a.med+=c.med;a.v+=c.v}
+  return{mats:Object.entries(m),r:"Total: "+reais(r)};
 }
 function resumo(){
   const s=soma();$("total").textContent=s.r;
-  $("leg").replaceChildren(...s.mats.map(([k,v])=>{const d=el("div",k+(v.t?": "+br(v.t)+" m (mín. "+Math.ceil(v.t/6-1e-9)+" barra(s) de 6 m)":""),"tag");d.style.borderLeftColor=cor(v.i);return d}));
+  P.itens.forEach((i,n)=>{const d=$("itens").children[n];if(d)d.querySelector("b").textContent="Valor: "+reais(custo(i).v)});
+  $("leg").replaceChildren(...s.mats.map(([k,a])=>{
+    let t=k;
+    if(a.med&&a.tp=="barra")t+=": "+br(a.med)+" m (mín. "+Math.ceil(a.med/a.bl-1e-9)+" barra(s) de "+br(a.bl)+" m)";
+    else if(a.med)t+=": "+br(a.med)+(a.tp=="m2"?" m²":" un");
+    const d=el("div",t,"tag");d.style.borderLeftColor=cor(a.i);return d;
+  }));
 }
 $("addI").onclick=()=>{P.itens.push({id:uid(),q:"1",c:"",mat:"",ch:"",pr:""});itens();save()};
+$("atual").onclick=()=>{P.itens.forEach(i=>{const m=achar(i);if(m)usar(i,m)});itens();save();say("Preços atualizados neste projeto.")};
+
+function abrirCat(it){alvo=it;edit=null;campos("cf","c");listaCat();$("cat").hidden=false;$("cat").scrollTop=0}
+function listaCat(){
+  $("cTit").textContent=edit?"Editar material":"Materiais e preços";
+  $("cLista").replaceChildren(...MAT.map(m=>{
+    const d=el("div",nomeMat(m)+" · "+reais(num(m.p))+{barra:" a barra de "+(m.bl||6)+" m",m2:" o m²",un:" a unidade"}[m.tp],"tag"),r=el("div","","row"),a=el("button","Editar"),x=el("button","Excluir");
+    a.onclick=()=>{edit=m;campos("cf","c",m);listaCat();$("cat").scrollTop=0};
+    x.onclick=()=>confirmar(x,async()=>{try{if(idb)await req(idb.transaction("materiais","readwrite").objectStore("materiais").delete(m.id))}catch(e){return say("Não consegui excluir.")}MAT=MAT.filter(o=>o!==m);edit=null;campos("cf","c");listaCat()});
+    r.append(a,x);d.append(r);return d;
+  }));
+}
+$("cSalvar").onclick=()=>{
+  const d=ler("c");if(!d.mat)return $("cMat").focus();
+  let m=edit;if(m){Object.assign(m,d);putM(m)}else{m=guardar(d);Object.assign(m,d);putM(m)}
+  if(alvo){usar(alvo,m);save();return fechar()}
+  edit=null;campos("cf","c");listaCat();
+};
+function fechar(){$("cat").hidden=true;alvo=null;itens()}
+$("voltar").onclick=fechar;$("abrirCat").onclick=()=>abrirCat();
 for(const k of["nome","cliente","mao"])$(k).oninput=()=>{P[k]=$(k).value;k=="mao"?resumo():lista();save()};
 
 function confirmar(b,fn){
@@ -238,7 +314,7 @@ $("cam").onchange=async e=>{
 };
 
 async function baixar(lst,nome){
-  flush();const data=JSON.stringify({app:"serralheria",v:1,projetos:lst});
+  flush();const data=JSON.stringify({app:"serralheria",v:2,projetos:lst,materiais:lst.length==projs.length?MAT:MAT.filter(m=>lst.some(p=>p.itens.some(i=>chave(i)==chave(m))))});
   const filename=(nome.replace(/[^\p{L}\p{N}]+/gu,"-")||"projeto")+"-"+new Date().toISOString().slice(0,10)+".json";
   try{
     if(window.claude){const d=await dl;if(!d)return say("Download indisponível aqui.");await d.save({filename,data})}
@@ -254,6 +330,7 @@ $("imp").onchange=async e=>{
   try{
     const j=JSON.parse(await file.text());
     if(j.app!="serralheria"||!j.projetos.every(p=>Array.isArray(p.folhas)&&Array.isArray(p.itens)))throw 0;
+    for(const m of j.materiais||[])if(m.mat)guardar({mat:String(m.mat),ch:String(m.ch||""),tp:["m2","un"].includes(m.tp)?m.tp:"barra",p:m.p,bl:m.bl});
     for(const p of j.projetos){
       p.folhas.forEach(f=>{if(f.src&&!String(f.src).startsWith("data:image/"))delete f.src});
       if(!p.id||projs.some(q=>q.id==p.id)){p.id=uid();p.nome=(p.nome||"Projeto")+" (importado)"}
@@ -287,8 +364,9 @@ async function migrar(){
 async function start(){
   if(window.claude)dl=claude.use("downloads");
   try{
-    const r=indexedDB.open("serralheria",1);r.onupgradeneeded=()=>r.result.createObjectStore("projetos",{keyPath:"id"});
-    idb=await req(r);projs=await req(store("readonly").getAll());say("Projetos salvos neste aparelho.");
+    const r=indexedDB.open("serralheria",2);r.onupgradeneeded=()=>{for(const n of["projetos","materiais"])if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n,{keyPath:"id"})};r.onblocked=()=>say("Feche as outras abas do caderno.");
+    idb=await req(r);projs=await req(store("readonly").getAll());MAT=await req(idb.transaction("materiais").objectStore("materiais").getAll());
+    if(!MAT.length)projs.forEach(p=>p.itens.forEach(i=>{if(i.mat)guardar({mat:i.mat,ch:i.ch||"",tp:"barra",p:"",bl:"6"})}));say("Projetos salvos neste aparelho.");
     if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
   }catch(e){idb=null;say("⚠️ Este navegador não deixa salvar. Faça backup antes de fechar.")}
   projs.sort((a,b)=>b.t-a.t);projs.length?open(projs[0]):novo();tools();migrar();
