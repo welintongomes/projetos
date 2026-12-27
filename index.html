@@ -29,6 +29,8 @@ canvas{display:block;width:100%;background:#fff}
 #bar{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;background:var(--card);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px))}
 #bar button{font-size:13px;padding:6px 0;min-height:54px}
 #medida{position:fixed;left:0;right:0;top:0;max-height:100%;overflow:auto;background:var(--card);border-bottom:5px solid var(--giz);padding:calc(8px + env(safe-area-inset-top,0px)) 10px 8px;z-index:5;box-shadow:0 8px 30px #0006}
+#fonte{position:fixed;inset:0;background:#0008;display:flex;align-items:flex-end;z-index:6}
+#fonte>div{width:100%;display:grid;gap:8px;background:var(--card);padding:12px 12px calc(12px + env(safe-area-inset-bottom,0px))}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -44,7 +46,8 @@ canvas{display:block;width:100%;background:#fff}
 </details>
 <div class="row"><input id="nome" placeholder="Nome do projeto"><input id="cliente" placeholder="Cliente / telefone"></div>
 <div class="row"><button id="addD">+ Desenho</button><button id="addF">+ Foto para medir</button><button id="addR">+ Foto do modelo</button></div>
-<input type="file" id="cam" accept="image/*" hidden>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden><input type="file" id="gal" accept="image/*" hidden>
+<div id="fonte" hidden><div><button id="fCam" class="go">📷 Tirar foto com a câmera</button><button id="fGal">🖼️ Escolher da galeria</button><button id="fNao">Cancelar</button></div></div>
 <div class="row" id="abas"></div>
 <div id="zm" class="row"><button id="zmenos">➖ Zoom</button><button id="z1">100%</button><button id="zmais">➕ Zoom</button></div>
 <div id="vp"><canvas id="cv"></canvas></div>
@@ -298,12 +301,16 @@ $("dup").onclick=()=>{
 };
 $("addD").onclick=()=>{hideM();P.folhas.push({tipo:"Desenho",h:1200,m:[]});F=P.folhas.length-1;abas();save()};
 let tipo;
-$("addF").onclick=()=>{tipo="Foto";$("cam").click()};
-$("addR").onclick=()=>{tipo="Modelo";$("cam").click()};
+const fonte=v=>$("fonte").hidden=!v;
+$("fCam").onclick=()=>{fonte(false);$("cam").click()};
+$("fGal").onclick=()=>{fonte(false);$("gal").click()};
+$("fNao").onclick=()=>fonte(false);
+$("addF").onclick=()=>{tipo="Foto";fonte(true)};
+$("addR").onclick=()=>{tipo="Modelo";fonte(true)};
 function reduzir(src){
   return new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const w=Math.min(1400,i.width),c=el("canvas");c.width=w;c.height=Math.round(i.height*w/i.width);c.getContext("2d").drawImage(i,0,0,w,c.height);ok({src:c.toDataURL("image/jpeg",.8),h:Math.round(1000*c.height/w)})};i.onerror=no;i.src=src});
 }
-$("cam").onchange=async e=>{
+$("cam").onchange=$("gal").onchange=async e=>{
   const file=e.target.files[0];e.target.value="";if(!file)return;
   const p=P,url=URL.createObjectURL(file);
   try{
